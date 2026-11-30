@@ -150,6 +150,11 @@ class SectionTool {
             showPlane: true
         };
         let measured = false;
+        // moving, editing or showing/hiding a layer changes its height
+        // range; the measured top/bottom would cut at stale heights (e.g. a
+        // model moved below 0 could no longer be cut down to its floor plan)
+        let stale = false;
+        let remeasureTimer = 0;
         let active = false;
         let picking = false;
         let currentFrame = 0;
@@ -194,8 +199,21 @@ class SectionTool {
             state.bottom = heights[Math.floor(heights.length * 0.01)];
             state.top = heights[Math.min(heights.length - 1, Math.floor(heights.length * 0.99))];
             measured = true;
+            stale = false;
             changed();
         };
+
+        const markStale = () => {
+            stale = true;
+            if (!active) return;
+            // debounced: dragging the gizmo or playing a layer animation
+            // fires per frame
+            clearTimeout(remeasureTimer);
+            remeasureTimer = window.setTimeout(() => measure(), 300);
+        };
+        ['splat.moved', 'splat.positionsChanged', 'splat.visibility', 'scene.elementAdded', 'scene.elementRemoved'].forEach((name) => {
+            events.on(name, markStale);
+        });
 
         // what the projector / intersect compute use for a layer
         events.function('section.params', (splat: Splat) => {
@@ -370,7 +388,7 @@ class SectionTool {
         let syncing = false;
 
         const cutRow = row('sm.section.cut', 'sm.section.cut-tip');
-        const cutSlider = new SliderInput({ min: 0, max: 100, sliderMin: 0, sliderMax: 100, precision: 0, step: 1, value: 0 });
+        const cutSlider = new SliderInput({ min: 0, max: 1000, sliderMin: 0, sliderMax: 100, precision: 0, step: 1, value: 0 });
         cutSlider.on('change', (v: number) => !syncing && events.fire('section.set', { value: v / 100 }));
         cutRow.append(cutSlider);
         // key button of the cut value: key / remove the key at this frame
@@ -451,7 +469,7 @@ class SectionTool {
         this.activate = () => {
             active = true;
             panel.hidden = false;
-            if (!measured) measure();
+            if (!measured || stale) measure();
             changed();
         };
 
