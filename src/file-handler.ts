@@ -9,6 +9,7 @@ import { buildExportOptions, ExportChoices, ExportDialogResult, ExportType, Scen
 import { ExportSettings, loadExportSettings, saveExportSettings } from './export-settings';
 import { BlobReadSource, BrowserFileSystem, MappedReadFileSystem, pickWriteTarget, sourcesOf, WriteTarget } from './io';
 import { recentImports, RecentImport } from './recent-files';
+import { isScanPathFile } from './scan-path';
 import { Scene } from './scene';
 import { Splat } from './splat';
 import { serializeSog, serializeSpz, serializeViewer, SogSettings, SpzSettings, WebGPUUnavailableError, writeSplatFile } from './splat-serialize';
@@ -90,7 +91,8 @@ const allImportTypes = {
         'application/x-gaussian-splat': ['.json', '.sog', '.splat', '.ksplat', '.spz'],
         'image/webp': ['.webp'],
         'application/x-lcc': ['.lcc', '.lcc2', '.bin'],
-        'text/plain': ['.txt']
+        'text/plain': ['.txt'],
+        'text/csv': ['.csv']
     }
 };
 
@@ -331,7 +333,11 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
     };
 
     // figure out what the set of files are (ply sequence, document, sog set, ply) and then import them
-    const importFiles = async (files: ImportFile[], animationFrame = false) => {
+    const importFiles = async (allFiles: ImportFile[], animationFrame = false) => {
+        // scan paths (poses.csv, LCC assets/poses.json) attach to a layer
+        // instead of loading as models (src/scan-path.ts)
+        const pathFiles = allFiles.filter(f => isScanPathFile(f.filename));
+        const files = allFiles.filter(f => !isScanPathFile(f.filename));
         const filenames = files.map(f => f.filename.toLowerCase());
 
         const result: Splat[] = [];
@@ -377,8 +383,18 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
             }
         }
 
-        if (!animationFrame) {
+        if (!animationFrame && files.length) {
             recordImports(files);
+        }
+
+        if (pathFiles.length) {
+            // onto the model loaded with it, else the selected layer
+            const target = result[0] ?? events.invoke('selection') as Splat;
+            if (!target) {
+                await showLoadError(i18n.t('sm.scan-path.no-layer'), pathFiles[0].filename);
+            } else if (!await events.invoke('scanPath.load', target, pathFiles[0])) {
+                await showLoadError(i18n.t('sm.scan-path.no-path'), pathFiles[0].filename);
+            }
         }
 
         return result;
@@ -400,7 +416,7 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
         fileSelector = document.createElement('input');
         fileSelector.setAttribute('id', 'file-selector');
         fileSelector.setAttribute('type', 'file');
-        fileSelector.setAttribute('accept', '.ply,.splat,meta.json,.json,.webp,.ssproj,.sog,.lcc,.lcc2,.bin,.txt,.ksplat,.spz');
+        fileSelector.setAttribute('accept', '.ply,.splat,meta.json,.json,.webp,.ssproj,.sog,.lcc,.lcc2,.bin,.txt,.ksplat,.spz,.csv');
         fileSelector.setAttribute('multiple', 'true');
 
         fileSelector.onchange = () => {

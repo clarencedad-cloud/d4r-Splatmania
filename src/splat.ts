@@ -458,7 +458,9 @@ class Splat extends Element {
             // layer animation and render mode (src/layer-anim.ts)
             anim: this.scene?.events.invoke('layerAnim.serialize', this),
             // alignment anchors (src/align/align-tool.ts)
-            align: this.scene?.events.invoke('align.serialize', this)
+            align: this.scene?.events.invoke('align.serialize', this),
+            // walked path of the scan (src/scan-path.ts)
+            scanPath: this.scene?.events.invoke('scanPath.serialize', this)
         };
     }
 
@@ -474,6 +476,7 @@ class Splat extends Element {
         this.migrateLayerGrade(doc);
         this.scene?.events.invoke('layerAnim.deserialize', this, doc.anim);
         this.scene?.events.invoke('align.deserialize', this, doc.align);
+        this.scene?.events.invoke('scanPath.deserialize', this, doc.scanPath);
     }
 
     // Documents up to v0 carried one colour grade for the whole layer. Colour is

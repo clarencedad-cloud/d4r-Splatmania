@@ -755,6 +755,36 @@ Hinzufügen, Duplizieren, Löschen und Umbenennen von Kameras ist jetzt je ein U
 - **Splat-Größe / Weichheit** (Panel „Darstellung“, vormals „Point cloud“): `PointCloudSettings.splatScale` skaliert die projizierte Kovarianz (×s²), `splatFilter` ersetzt den festen 3DGS-Low-Pass +0.3 px² im Projector (`splatParams`-Uniform). Nur Anzeige/Render, Pick nutzt dieselben Werte; Splat-Daten und Exporte unverändert. Die Punktgröße heißt jetzt „Punktgröße“ und gilt nur für den Punktwolken-Modus. Pro Objekt: `LayerState.splatScale` (null = global), Häkchen + Regler unter Layer-Animation, undo-fähig, gespeichert in `layerAnim.serialize`; `layerAnim.renderParams(splat).splatScale` liefert den wirksamen Wert.
 - Speicherformat: `poseSets[i].channels = { base, keys }` zusätzlich zu den alten `poses` (für ältere Leser).
 
+## Neu: Scan-Pfad (gelaufener Weg) pro Layer
+
+### Datei
+- XGRIDS/PortalCam-Projekte (Developer Data) legen den Weg des Scanners in `project_data/poses.csv` ab: eine Zeile pro 100 ms mit `Zeitstempel, x, y, z, qx, qy, qz, qw`, ohne Kopfzeile.
+- Der LCC-Export enthält dasselbe in `assets/poses.json` (`{ poses: [{ ts, T, R }] }`).
+- Beide liegen im Koordinatensystem des Scans, also in dem der Splat-Daten. Der Pfad wird deshalb in Layer-Koordinaten gespeichert und folgt jeder Transformation des Layers: XGRIDS-Preset, Ausrichten, Animation.
+
+### Bedienung
+- Layer auswählen und `poses.csv` (oder `poses.json`) in den Editor ziehen, oder über Datei → Importieren laden. Wird die Datei zusammen mit einem Modell gezogen, hängt sie an diesem Modell. Ohne Layer erscheint eine Meldung.
+- In der Ebenenliste steht der Pfad als eingerückte Unterzeile unter seinem Layer: „↳ poses.csv · 108 m“, mit Auge (ein/aus) und ✕ (entfernen, mit Undo).
+- Im Viewport: blaue Linie, Start als magenta Kreuz, Ende als weißes Kreuz. Die Linie liegt im Gizmo-Layer über den Splats, man sieht sie also auch durch Wände. Im Bild- und Video-Export ist sie nie zu sehen.
+- Klick auf den Namen öffnet die **Auswahl nach Abstand**:
+  - Abstand in m, „waagerecht“ (Standard an: nur im Grundriss gemessen, Boden und Decke über einer begangenen Stelle zählen als nah).
+  - „Fernes auswählen“ wählt die Splats des Layers, die weiter als der Abstand vom Pfad liegen (dort wurde nicht gelaufen, meist unscharf), danach Entf oder Bearbeiten → Trennen.
+  - „Nahes auswählen“ wählt das Gegenteil.
+  - So sieht man beim Kombinieren mehrerer Scans, welches Stück aus welchem Modell stammen sollte.
+- Gespeichert wird im `.ssproj` im Splat-Eintrag unter `scanPath` (Name, sichtbar, Punkte in mm-Genauigkeit).
+
+### Umsetzung
+- `src/scan-path.ts`: Parser (CSV mit `t,x,y,z,…` oder `x,y,z`, LCC-JSON), Pfad-Map pro Splat, `ScanPathGizmos` (Linien-Mesh), Undo-Op, Auswahl nach Abstand (Pfad in Weltkoordinaten verdichtet und in ein Raster mit Zellgröße = Abstand gehasht, Splat-Positionen über `readLayerData`), Serialisierung.
+- `src/ui/scan-path-row.ts` und die Unterzeile in `ui/splat-list.ts`, Styles in `splat-list.scss`.
+- `file-handler.ts`: `*.csv` und `poses.json` gehen nicht an den Modell-Import.
+- Texte `sm.scan-path.*` (DE/EN).
+
+### Verifiziert (Erlangen-Durchgang: LCC `default2026-10-26-160102`, 1,31 Mio. Splats, dazu `D:\daten\temp\default_2026-10-26-160102\project_data\poses.csv`, 3660 Punkte)
+- Länge 108 m. Pfadhöhe −0,55 bis 1,04 m bei Boden −1,26 und Decke 1,38: Das passt zum Handgerät. Von oben mit Schnitt durch die Decke liegt der Pfad auf der begehbaren Fläche, ohne jede Umrechnung.
+- Fern + Nah bei 2 m ergeben genau alle Splats (2176 + 1.311.225). Bei 1 m waagerecht werden 90.796 Splats an den Raumenden ausgewählt, Laufzeit rund 1,2 s.
+- Auge blendet aus, ✕ entfernt, Undo bringt ihn zurück. Round-Trip über `docSerialize` funktioniert. Der Import über `import` hängt den Pfad an den gewählten Layer, es entsteht kein neuer Layer.
+- Hinweis: Der Pfad ist zappelig (Handbewegung bei 10 Hz). Die 108 m sind deshalb mehr als die tatsächlich gelaufene Strecke.
+
 ## Offene Punkte (Stand 26.10.2026)
 
 Erledigt in dieser Runde: Offline/PWA, Undo der Kameraliste, Überblendung am Schnitt, „Veröffentlichen“ nur auf playcanvas.com.

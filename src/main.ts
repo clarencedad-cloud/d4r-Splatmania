@@ -24,6 +24,7 @@ import { registerPreferences } from './preferences';
 import { registerPublishEvents } from './publish';
 import { QualityTool } from './quality/quality-tool';
 import { registerRenderEvents } from './render';
+import { registerScanPathEvents } from './scan-path';
 import { Scene } from './scene';
 import { getSceneConfig } from './scene-config';
 import { registerSceneScaleEvents } from './scene-scale';
@@ -312,6 +313,7 @@ const main = async () => {
     // register events that need scene or other dependencies
     registerEditorEvents(events, editHistory, scene);
     registerCleanupEvents(events, scene);
+    registerScanPathEvents(events, scene);
     registerSelectionEvents(events, scene);
     registerSequenceEvents(events, scene);
     registerDocEvents(scene, events);

@@ -78,3 +78,82 @@
         }
     }
 }
+// scan path child row of a layer (src/ui/scan-path-row.ts)
+.scan-path-row {
+    margin: 0 0 2px 14px;
+    border-left: 2px solid #5aa9e6;
+    font-size: 11px;
+
+    &.off .scan-path-text {
+        opacity: 0.5;
+    }
+
+    .scan-path-head {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        padding: 0 2px 0 6px;
+    }
+
+    .scan-path-text {
+        flex: 1 1 auto;
+        margin: 0;
+        color: #5aa9e6;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+
+        &:hover {
+            color: $text-primary;
+        }
+    }
+
+    .scan-path-eye,
+    .scan-path-remove {
+        flex: 0 0 auto;
+        width: 20px;
+        text-align: center;
+        cursor: pointer;
+        color: $text-secondary;
+
+        &:hover {
+            color: #e6128a;
+        }
+    }
+
+    .scan-path-body {
+        padding: 2px 6px 4px;
+        background: #221d30;
+    }
+
+    .scan-path-line {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 4px;
+
+        > .pcui-label {
+            margin: 0;
+            font-size: 11px;
+        }
+    }
+
+    .scan-path-number {
+        width: 56px;
+        flex: 0 0 auto;
+        margin: 2px 0;
+    }
+
+    .scan-path-button {
+        flex: 1 1 0;
+        margin: 2px 0;
+        font-size: 11px;
+    }
+
+    .scan-path-message {
+        margin: 0;
+        font-size: 11px;
+        color: $text-secondary;
+    }
+}

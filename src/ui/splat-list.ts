@@ -5,6 +5,7 @@ import { Element, ElementType } from '../element';
 import { Events } from '../events';
 import { Splat } from '../splat';
 import { i18n } from './localization';
+import { ScanPathRow } from './scan-path-row';
 import deleteSvg from './svg/delete.svg';
 import hiddenSvg from './svg/hidden.svg';
 import shownSvg from './svg/shown.svg';
@@ -180,6 +181,8 @@ class SplatList extends Container {
         super(args);
 
         const items = new Map<Splat, SplatItem>();
+        // the scan path of a layer, as a child row right below it
+        const pathRows = new Map<Splat, ScanPathRow>();
         let soloMode = false;
         const savedVisibility = new Map<Splat, boolean>();
 
@@ -194,6 +197,9 @@ class SplatList extends Container {
                 const item = new SplatItem(splat.name, edit);
                 this.append(item);
                 items.set(splat, item);
+                const pathRow = new ScanPathRow(events, splat);
+                this.append(pathRow);
+                pathRows.set(splat, pathRow);
 
                 if (soloMode) {
                     savedVisibility.set(splat, splat.visible);
@@ -224,6 +230,11 @@ class SplatList extends Container {
                 if (item) {
                     this.remove(item);
                     items.delete(splat);
+                }
+                const pathRow = pathRows.get(splat);
+                if (pathRow) {
+                    this.remove(pathRow);
+                    pathRows.delete(splat);
                 }
                 savedVisibility.delete(splat);
             }
