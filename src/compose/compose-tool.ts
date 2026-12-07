@@ -2,6 +2,7 @@ import { BooleanInput, Container, Label, SelectInput } from '@playcanvas/pcui';
 import { Mat4, Vec3 } from 'playcanvas';
 
 import type { ComposeAlignResult, OverlapResult, ZoneReport } from './compose-core';
+import { dedupeLayers, hasPath, type DedupeOutcome } from './compose-dedupe';
 import { button, el, formatCount, formatInt, inView, scanName } from './compose-dom';
 import { FAINT_OPACITY, mergeCounts, mergeScans, type MergeResult } from './compose-merge';
 import { ComposeSuggest, SharpnessView } from './compose-suggest';
@@ -652,10 +653,77 @@ class ComposeTool {
         let merged: (MergeResult & { scans: number, before: number }) | null = null;
         let mergeError = '';
 
+        // "Doppelte Flächen bereinigen" (compose-dedupe.ts): before the merge,
+        // the scans lose what a better scan shows too
+        let deduping = false;
+        let dedupeProgress = 0;
+        let dedupeTolerance = 5;
+        let deduped: DedupeOutcome | null = null;
+        let dedupeError = '';
+
+        const rebuildDedupe = (scans: Splat[], locked: boolean) => {
+            const t = (key: string, args?: Record<string, unknown>) => i18n.t(`sm.compose.dedupe.${key}`, args);
+            body.appendChild(el('div', 'compose-subheading', t('title')));
+            body.appendChild(el('div', 'compose-hint', t('hint')));
+            const missing = scans.filter(s => !hasPath(events, s));
+            body.appendChild(el('div', ['compose-note', ...(missing.length ? ['warn'] : [])], missing.length ?
+                t('paths-missing', { names: missing.map(nameOf).join(', ') }) : t('paths-all')));
+
+            const row = el('label', 'compose-row');
+            row.title = t('tolerance-tip');
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.min = '1';
+            input.max = '30';
+            input.step = '1';
+            input.value = String(dedupeTolerance);
+            input.disabled = deduping;
+            input.style.width = '56px';
+            input.dataset.key = 'dedupe-tolerance';
+            input.addEventListener('change', () => {
+                const v = Math.round(Number(input.value));
+                dedupeTolerance = Number.isFinite(v) ? Math.min(30, Math.max(1, v)) : 5;
+                input.value = String(dedupeTolerance);
+            });
+            row.append(el('span', '', t('tolerance')), input);
+            body.appendChild(row);
+
+            if (deduping) body.appendChild(el('div', 'compose-note', t('busy', { pct: Math.round(dedupeProgress * 100) })));
+            if (dedupeError) body.appendChild(el('div', ['compose-note', 'warn'], dedupeError));
+            if (deduped && !deduping) {
+                const sum = deduped.removed.reduce((a, b) => a + b, 0);
+                if (sum === 0) {
+                    body.appendChild(el('div', 'compose-note', t('none')));
+                } else {
+                    deduped.scans.forEach((splat, k) => {
+                        body.appendChild(el('div', 'compose-note', t('done', {
+                            name: nameOf(splat),
+                            removed: formatInt(deduped.removed[k]),
+                            pct: deduped.totals[k] ? (100 * deduped.removed[k] / deduped.totals[k]).toFixed(1) : '0',
+                            veil: formatInt(deduped.seenThrough[k]),
+                            wins: deduped.blocks ? Math.round(100 * deduped.wins[k] / deduped.blocks) : 0
+                        })));
+                    });
+                    body.appendChild(el('div', 'compose-note', t(deduped.usedPath ? 'sum-path' : 'sum', { removed: formatInt(sum) })));
+                }
+            }
+
+            const nav = el('div', 'compose-row');
+            const off = deduping || merging || locked || scans.length < 2;
+            nav.appendChild(button(t('run'), () => runDedupe(), off ? ['disabled'] : [], scans.length < 2 ? i18n.t('sm.compose.merge.need-two') : t('run-tip'), 'dedupe:run'));
+            if (deduped && !deduping && !locked) {
+                nav.appendChild(button(t('before'), () => events.fire('edit.undo'), [], t('before-tip'), 'dedupe:before'));
+                nav.appendChild(button(t('after'), () => events.fire('edit.redo'), [], t('after-tip'), 'dedupe:after'));
+            }
+            body.appendChild(nav);
+        };
+
         const rebuildResult = () => {
             const t = (key: string, args?: Record<string, unknown>) => i18n.t(`sm.compose.merge.${key}`, args);
-            body.appendChild(el('div', 'compose-hint', t('hint')));
             const scans = included();
+            rebuildDedupe(scans, !!merged?.layer.scene);
+            body.appendChild(el('div', 'compose-subheading', i18n.t('sm.compose.merge.run')));
+            body.appendChild(el('div', 'compose-hint', t('hint')));
             const counts = mergeCounts(scans);
             const list = el('div');
             let total = 0, hidden = 0;
@@ -711,16 +779,49 @@ class ComposeTool {
             nav.appendChild(button(i18n.t('sm.compose.back'), () => events.fire('compose.setStep', 'suggest'), [], undefined, 'nav:result:back'));
             // merged and not undone: once is enough (Strg+Z brings the scans back)
             const done = !!merged?.layer.scene;
-            nav.appendChild(button(t('run'), () => runMerge(), ['primary', ...(merging || done || scans.length < 2 ? ['disabled'] : [])], scans.length < 2 ? t('need-two') : done ? t('run-done') : t('run-tip'), 'merge:run'));
+            nav.appendChild(button(t('run'), () => runMerge(), ['primary', ...(merging || deduping || done || scans.length < 2 ? ['disabled'] : [])], scans.length < 2 ? t('need-two') : done ? t('run-done') : t('run-tip'), 'merge:run'));
             if (merged && merged.layer.scene) {
                 nav.appendChild(button(t('export'), () => events.invoke('scene.export', 'ply'), [], t('export-tip'), 'merge:export'));
             }
             body.appendChild(nav);
         };
 
+        async function runDedupe() {
+            const scans = included();
+            if (deduping || merging || scans.length < 2 || merged?.layer.scene) return;
+            deduping = true;
+            dedupeProgress = 0;
+            dedupeError = '';
+            deduped = null;
+            solo = null;
+            changed();
+            try {
+                let shown = 0;
+                const result = await dedupeLayers(events, scans, dedupeTolerance / 100, sceneScale().metersPerUnit, (f) => {
+                    dedupeProgress = f;
+                    // a repaint per 5 %
+                    if (f - shown >= 0.05) {
+                        shown = f;
+                        changed();
+                    }
+                });
+                if (result) deduped = result;
+                else dedupeError = i18n.t('sm.compose.dedupe.failed', { error: '' });
+            } catch (err) {
+                dedupeError = i18n.t('sm.compose.dedupe.failed', { error: err?.message ?? String(err) });
+            } finally {
+                deduping = false;
+                changed();
+                // once more when the hide has run (the edit queue is async):
+                // the counts below show what is hidden
+                setTimeout(changed, 400);
+            }
+            return deduped;
+        }
+
         async function runMerge() {
             const scans = included();
-            if (merging || scans.length < 2 || merged?.layer.scene) return;
+            if (merging || deduping || scans.length < 2 || merged?.layer.scene) return;
             merging = true;
             mergeError = '';
             merged = null;
@@ -1297,6 +1398,10 @@ class ComposeTool {
             suggestions: suggest.suggestionsView()
         }));
         events.function('compose.align', alignAll);
+        events.function('compose.dedupe', (toleranceCm?: number) => {
+            if (toleranceCm > 0) dedupeTolerance = toleranceCm;
+            return runDedupe();
+        });
         events.function('compose.alignZone', alignZone);
         events.function('compose.alignAt', alignAt);
         events.function('compose.nextAlternative', nextAlternative);

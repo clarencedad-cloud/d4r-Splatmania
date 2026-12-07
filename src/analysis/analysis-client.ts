@@ -49,7 +49,7 @@ const getWorker = () => {
     return worker;
 };
 
-type AnalysisJob = 'icp' | 'auto' | 'score' | 'compare' | 'floaters' | 'compose-overlap' | 'compose-align' | 'compose-cells' | 'compose-detail' | 'compose-paint' | 'compose-blur';
+type AnalysisJob = 'icp' | 'auto' | 'score' | 'compare' | 'floaters' | 'compose-overlap' | 'compose-align' | 'compose-cells' | 'compose-detail' | 'compose-paint' | 'compose-blur' | 'compose-dedupe';
 
 const runAnalysis = <T>(type: AnalysisJob, payload: any, transfer: ArrayBuffer[] = [], onProgress?: (p: number) => void): Promise<T> => {
     return new Promise<T>((resolve, reject) => {

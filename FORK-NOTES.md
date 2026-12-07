@@ -785,6 +785,32 @@ Hinzufügen, Duplizieren, Löschen und Umbenennen von Kameras ist jetzt je ein U
 - Auge blendet aus, ✕ entfernt, Undo bringt ihn zurück. Round-Trip über `docSerialize` funktioniert. Der Import über `import` hängt den Pfad an den gewählten Layer, es entsteht kein neuer Layer.
 - Hinweis: Der Pfad ist zappelig (Handbewegung bei 10 Hz). Die 108 m sind deshalb mehr als die tatsächlich gelaufene Strecke.
 
+## Neu: Doppelte Flächen bereinigen (07.12.2026)
+
+Schritt 6 der Scan-Komposition hat über „Zusammenführen“ den Abschnitt **Doppelte Flächen**. Ein Knopf blendet überall, wo mehrere Scans dieselbe Fläche zeigen, den schlechteren Scan aus. Ein Undo-Schritt, „Vorher“/„Nachher“ sind Undo/Redo. „Zusammenführen“ lässt das Ausgeblendete danach endgültig weg.
+
+### Wie entschieden wird (`src/compose/compose-dedupe-core.ts`, läuft im Analyse-Worker)
+1. **Gleiche Fläche:** Die deckende Splat-Fläche jedes Scans wird in Zellen gezählt (Zelle = 0,75 × Toleranz, Standard-Toleranz 5 cm). Eine Zelle von Scan X ist doppelt mit Y, wenn Y in den 3×3×3 Zellen darum mindestens die halbe Fläche einer Ebene abdeckt. Ein einzelner Splat von Y reicht nicht. Große Splats werden in Zellen ihrer eigenen Größe geprüft (bis 4-fach), weil ein unscharfer Klecks so weit von der Fläche weg hängt, wie er groß ist.
+2. **Wer besser ist, pro Bereich:** Blöcke von 0,5 m, über die 27 Nachbarn geglättet (also gut 1,5 m). Maß pro Scan: Feinheit (mittlerer ln-Footprint der deckenden Splats auf der doppelten Fläche) und, wenn **jeder** Scan einen Scan-Pfad hat, der Abstand des Scanners zum Block (ln, unter 0,3 m gekappt). Gleiches Gewicht.
+3. **Ausblenden ohne Löcher:** Der Verlierer eines Blocks verliert seine doppelten Zellen nur dort, wo die *bleibenden* Splats eines besseren Scans sie abdecken. An der Naht überlappen die Scans deshalb eher um eine Zelle, als dass eine Lücke entsteht.
+4. **Schleier (nur mit Scan-Pfaden):** Ein Splat von X fällt weg, wenn der Scanner von Y von mindestens zwei Stellen aus durch ihn hindurch auf eine eigene Fläche dahinter gesehen hat (freie Sicht in Ys eigenem Belegungsraster, 10 cm) und diese Fläche nach dem Maß aus 2. deutlich besser ist (ln-Abstand 0,7, also doppelt so fein oder halb so weit). Hinter Ys Flächen (andere Wandseite) und dort, wo Y dahinter nichts hat (Blick in Räume, die nur X gescannt hat), wird nichts angefasst.
+
+### Bedienung und Code
+- `src/compose/compose-dedupe.ts`: liest die Scans (`readLayerCompact`), rechnet die Scan-Pfade (`scanPath.get`) in Weltkoordinaten, startet den Worker-Job `compose-dedupe`, blendet per `HideRangesOp` in einem `MultiOp` aus.
+- Panel in `compose-tool.ts` (`rebuildDedupe`, `runDedupe`), Texte `sm.compose.dedupe.*` (DE/EN). Skript-Zugang: `events.invoke('compose.dedupe', toleranzCm)`.
+- Die Posen-Datei (`poses.csv`) muss am Layer hängen (auf den Layer ziehen). Fehlt sie bei einem Scan, entscheidet nur die Feinheit und Schritt 4 entfällt. Das Panel sagt, bei welchem Scan sie fehlt.
+- Alle Längen sind Meter, geteilt durch die Szenen-Skala.
+
+### Verifiziert
+- `node scripts/test-compose-dedupe.mjs`: konstruierter Raum mit bekannter Wahrheit (feiner Scan läuft durch, grober steht draußen): Der grobe verliert den gemeinsamen Boden zu 100 % und mit Pfaden seinen Schleier zu 100 %. Eigene Wände und beide Seiten einer dünnen Wand (15 cm) bleiben. Ohne Pfade bleibt der Schleier. Reihenfolge der Scans egal. 11 Prüfungen grün.
+- Zwei PortalCam-Scans einer Wohnung (1,40 und 1,20 Mio. Splats, je mit `poses.csv`, überlappen nur im Bereich Bad/Flur/Küche), headless im Testbuild: 6,5 s, 51.009 Splats ausgeblendet (35.429 + 15.580, davon 1.915 Schleier). Fläche des fremden Scans im Bild von zwei Standpunkten: −94 % und −99 %. Zwölf weitere Standpunkte auf beiden Pfaden vorher/nachher angesehen: Schleier weg, eigene Räume jedes Scans unverändert, keine Löcher gesehen.
+- Nicht geprüft: mehr als zwei Scans, Scans ohne metrische Skala, Scans mit schlechter Ausrichtung (Versatz über der Toleranz).
+
+### Grenzen
+- Der Abstand zum Scanner zählt ohne Blickrichtung (PortalCam sieht rundum). Bei Geräten mit engem Sichtfeld wäre die Richtung aus den Posen der nächste Schritt.
+- Was der bessere Scan gar nicht rekonstruiert hat (Spiegel, dünne Lampe), kann Schritt 4 beim anderen Scan als Schleier werten.
+- Ein Bildvergleich (rendern, Schärfe messen) ist nicht gebaut.
+
 ## Offene Punkte (Stand 26.10.2026)
 
 Erledigt in dieser Runde: Offline/PWA, Undo der Kameraliste, Überblendung am Schnitt, „Veröffentlichen“ nur auf playcanvas.com.

@@ -8,12 +8,13 @@ import { autoAlign } from '../align/global-align';
 import { refineAlignment } from '../align/icp';
 import { composeBlur } from '../compose/compose-blur';
 import { composeAlign, scanOverlap } from '../compose/compose-core';
+import { dedupeScans } from '../compose/compose-dedupe-core';
 import { composeDetail, composePaint, scanCells } from '../compose/compose-detail';
 import { compareLayers, scoreSplats } from '../quality/quality-score';
 
 type Request = {
     id: number,
-    type: 'icp' | 'auto' | 'score' | 'compare' | 'floaters' | 'compose-overlap' | 'compose-align' | 'compose-cells' | 'compose-detail' | 'compose-paint' | 'compose-blur',
+    type: 'icp' | 'auto' | 'score' | 'compare' | 'floaters' | 'compose-overlap' | 'compose-align' | 'compose-cells' | 'compose-detail' | 'compose-paint' | 'compose-blur' | 'compose-dedupe',
     payload: any
 };
 
@@ -86,6 +87,11 @@ self.onmessage = (event: MessageEvent<Request>) => {
             // large blurry areas per scan, the per-row blur and comparison
             // values (src/compose/compose-blur.ts)
             const result = composeBlur(payload.scans, payload.options);
+            post({ id, result }, buffersOf(result));
+        } else if (type === 'compose-dedupe') {
+            // surfaces several scans show: which rows are redundant
+            // (src/compose/compose-dedupe-core.ts)
+            const result = dedupeScans(payload.scans, { ...payload.options, onProgress });
             post({ id, result }, buffersOf(result));
         }
     } catch (error) {

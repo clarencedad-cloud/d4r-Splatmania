@@ -163,7 +163,7 @@ const analysisWorker = {
         typescript({
             tsconfig: './tsconfig.json',
             // the worker bundle only needs its own sources
-            include: ['src/analysis/analysis-worker.ts', 'src/align/icp.ts', 'src/align/global-align.ts', 'src/align/point-align.ts', 'src/quality/quality-score.ts', 'src/analysis/floaters.ts', 'src/compose/compose-core.ts', 'src/compose/compose-detail.ts', 'src/compose/compose-blur.ts'],
+            include: ['src/analysis/analysis-worker.ts', 'src/align/icp.ts', 'src/align/global-align.ts', 'src/align/point-align.ts', 'src/quality/quality-score.ts', 'src/analysis/floaters.ts', 'src/compose/compose-core.ts', 'src/compose/compose-detail.ts', 'src/compose/compose-blur.ts', 'src/compose/compose-dedupe-core.ts'],
             outputToFilesystem: false
         }),
         resolve(),
