@@ -1,4 +1,3 @@
-import { ZipFileSystem, ZipReadFileSystem } from '@playcanvas/splat-transform';
 import type { Asset, Quat } from 'playcanvas';
 
 import { decodeInstances, encodeInstances, restorePalettes } from './doc-instances';
@@ -6,6 +5,7 @@ import type { EditorSplatResource } from './editor-splat-resource';
 import { Events } from './events';
 import { GaussianInstances } from './gaussian-instances';
 import { BrowserFileSystem, BlobReadSource, loadSplatSource, sourcesOf } from './io';
+import { Zip64FileSystem, Zip64ReadFileSystem } from './io/zip64';
 import { recentFiles } from './recent-files';
 import { Scene } from './scene';
 import { Splat } from './splat';
@@ -68,7 +68,7 @@ const registerDocEvents = (scene: Scene, events: Events) => {
     // so the archive has to outlive the load and can only be closed once nothing
     // references it. Closing it at the end of the load made every export from an
     // opened document fail with 'Source has been closed'.
-    let documentFs: ZipReadFileSystem = null;
+    let documentFs: Zip64ReadFileSystem = null;
 
     // the file the archive reads from, and the resources reading from it. The
     // browser invalidates a File once its file changes, so saving over that file
@@ -121,7 +121,7 @@ const registerDocEvents = (scene: Scene, events: Events) => {
 
         // Create streaming ZIP reader from the file
         const blobSource = new BlobReadSource(file, handle ?? null);
-        const zipFs = new ZipReadFileSystem(blobSource);
+        const zipFs = new Zip64ReadFileSystem(blobSource);
 
         try {
             // the document's view settings are applied through the same events
@@ -349,7 +349,7 @@ const registerDocEvents = (scene: Scene, events: Events) => {
             // Create browser filesystem and zip filesystem
             const browserFs = new BrowserFileSystem(options.filename, options.stream);
             const browserWriter = await browserFs.createWriter(options.filename);
-            const zipFs = new ZipFileSystem(browserWriter);
+            const zipFs = new Zip64FileSystem(browserWriter);
 
             // Write document.json
             const docWriter = await zipFs.createWriter('document.json');
@@ -392,7 +392,7 @@ const registerDocEvents = (scene: Scene, events: Events) => {
     // identical view of its rows: nothing is copied or re-uploaded.
     const rebindDocument = async (handle: FileSystemFileHandle, groups: { resource: EditorSplatResource }[]) => {
         const blobSource = new BlobReadSource(await handle.getFile(), handle);
-        const zipFs = new ZipReadFileSystem(blobSource);
+        const zipFs = new Zip64ReadFileSystem(blobSource);
         const rebound = new Set<EditorSplatResource>();
         for (let i = 0; i < groups.length; ++i) {
             const { resource } = groups[i];

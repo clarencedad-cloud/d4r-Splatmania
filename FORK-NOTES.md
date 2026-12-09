@@ -811,6 +811,23 @@ Schritt 6 der Scan-Komposition hat über „Zusammenführen“ den Abschnitt **D
 - Was der bessere Scan gar nicht rekonstruiert hat (Spiegel, dünne Lampe), kann Schritt 4 beim anderen Scan als Schleier werten.
 - Ein Bildvergleich (rendern, Schärfe messen) ist nicht gebaut.
 
+## Projekte über 4 GB speichern (08.12.2026)
+
+Speichern brach mit „Zip output exceeds 4 GiB and zip64 is not supported“ ab,
+sobald ein Projekt (mehrere große Scans) über 4 GiB kam: Schreiber und Leser
+der Bibliothek (`ZipFileSystem`, `ZipReadFileSystem`) kennen kein ZIP64.
+
+- `src/io/zip64.ts`: `Zip64FileSystem` (streamender Schreiber, gleiche
+  Schnittstelle) und `Zip64ReadFileSystem` (Leser der Bibliothek mit eigenem
+  Verzeichnis-Parser). `src/doc.ts` nutzt beide für `.ssproj`.
+- Kleine Projekte bleiben für ältere Versionen lesbar: das Verzeichnis wird
+  nur dann ZIP64, wenn Größen oder Offsets 32 Bit sprengen. Große Projekte
+  öffnen nur Versionen ab diesem Stand.
+- Exporte (`splat-serialize.ts`) nutzen weiter den Schreiber der Bibliothek.
+- Test: `node scripts/test-zip64.mjs <leerer Ordner>` (schreibt ~5,5 GB,
+  prüft kleinen und großen Fall, kleinen auch mit dem alten Leser).
+- Nicht geprüft: Speichern eines echten >4-GB-Projekts im Browser.
+
 ## Offene Punkte (Stand 26.10.2026)
 
 Erledigt in dieser Runde: Offline/PWA, Undo der Kameraliste, Überblendung am Schnitt, „Veröffentlichen“ nur auf playcanvas.com.
