@@ -19,6 +19,9 @@ const MIN_DISTANCE_M = 0.3;
 const SIGHT_CELL_M = 0.1;
 const SIGHT_RANGE_M = 6;
 const SIGHT_BEYOND_M = 8;
+// blur haze over another scan's surface (compose-haze.ts)
+const HAZE_CELL_M = 0.1;
+const HAZE_REACH_M = 8;
 
 type DedupeOutcome = {
     scans: Splat[],
@@ -26,6 +29,8 @@ type DedupeOutcome = {
     totals: number[],
     removed: number[],
     seenThrough: number[],
+    // of those: blur haze on and over another scan's surface
+    haze: number[],
     // regions with a double surface and how many each scan won
     blocks: number,
     wins: number[],
@@ -73,7 +78,8 @@ const dedupeLayers = async (events: Events, scans: Splat[], toleranceM: number, 
     };
     const payload = {
         scans: rows.map((d, k) => ({ positions: d.positions, footprint: d.footprint, opacity: d.opacity, path: worldPath(events, scans[k]) })),
-        options
+        options,
+        haze: { cell: HAZE_CELL_M * unit, maxReach: HAZE_REACH_M * unit }
     };
     const result = await runAnalysis<DedupeResult>('compose-dedupe', payload, [], p => onProgress?.(0.2 + 0.8 * p));
 
@@ -103,6 +109,7 @@ const dedupeLayers = async (events: Events, scans: Splat[], toleranceM: number, 
         totals: counts,
         removed: result.removed,
         seenThrough: result.seenThrough,
+        haze: result.haze ?? scans.map(() => 0),
         blocks: result.blocks,
         wins: result.wins,
         usedPath: result.usedPath

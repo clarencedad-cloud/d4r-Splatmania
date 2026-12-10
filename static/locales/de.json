@@ -1704,7 +1704,7 @@
     "tooltip.timeline.smoothness": "Weichheit",
     "tooltip.timeline.total-frames": "Gesamtanzahl der Frames",
     "sm.compose.dedupe.title": "Doppelte Flächen",
-    "sm.compose.dedupe.hint": "Wo mehrere Scans dieselbe Fläche zeigen, bleibt nur der bessere stehen: der feinere, und mit Scan-Pfad der, dessen Scanner näher dran war. Entschieden wird pro Bereich von gut einem Meter, nicht pro Splat. Löcher entstehen nicht: Es fällt nur weg, was der bessere Scan an derselben Stelle abdeckt.",
+    "sm.compose.dedupe.hint": "Wo mehrere Scans dieselbe Fläche zeigen, bleibt nur der bessere stehen: der feinere, und mit Scan-Pfad der, dessen Scanner näher dran war. Entschieden wird pro Bereich von gut einem Meter, nicht pro Splat. Löcher entstehen nicht: Es fällt nur weg, was der bessere Scan an derselben Stelle abdeckt. Unscharfe Kleckse eines Scans, die auf oder über der sauberen Fläche eines anderen hängen, fallen mit weg (als Schleier gezählt).",
     "sm.compose.dedupe.paths-all": "Scan-Pfad bei allen Scans vorhanden: Der Abstand zum Scanner zählt mit, und der unscharfe Schleier vor scharfen Flächen fällt mit weg.",
     "sm.compose.dedupe.paths-missing": "Kein Scan-Pfad bei {{names}}: Es entscheidet nur die Feinheit. Für mehr Treffsicherheit die poses.csv des Scans auf seinen Layer ziehen.",
     "sm.compose.dedupe.tolerance": "Gleiche Fläche bis Abstand (cm)",

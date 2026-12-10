@@ -66,7 +66,10 @@ type DedupeResult = {
     // the walked paths took part in the decision
     usedPath: boolean,
     // of the removed: rows another scan saw through (step 4)
-    seenThrough: number[]
+    seenThrough: number[],
+    // of the removed: blur haze on and over another scan's surface (added by
+    // the worker job from compose-haze.ts)
+    haze?: number[]
 };
 
 // a surface counts as covered from this share of its area (sum of the

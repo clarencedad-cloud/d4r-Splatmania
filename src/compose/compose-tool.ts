@@ -700,7 +700,7 @@ class ComposeTool {
                             name: nameOf(splat),
                             removed: formatInt(deduped.removed[k]),
                             pct: deduped.totals[k] ? (100 * deduped.removed[k] / deduped.totals[k]).toFixed(1) : '0',
-                            veil: formatInt(deduped.seenThrough[k]),
+                            veil: formatInt(deduped.seenThrough[k] + deduped.haze[k]),
                             wins: deduped.blocks ? Math.round(100 * deduped.wins[k] / deduped.blocks) : 0
                         })));
                     });

@@ -1471,3 +1471,41 @@ apple-brille-workshop.de). Mit `--dry-run` zeigt es nur, was sich ändern würde
   `~/splatmania-backup.tgz` auf dem Server.
 - Am Ende prüft es, ob die Seite die neue Build-Kennung ausliefert.
 - Bricht ab, wenn im Build Scan-Dateien liegen.
+
+## Unscharfe Flecken über der sauberen Fläche des anderen Scans (10.12.2026)
+
+Anlass: Königsplatz, zwei Scans ohne poses.csv. Nach „Unscharfe Bereiche“ und
+„Doppelte Flächen bereinigen“ lagen auf Rasen und Pflaster weiter große
+Flecken des einen Scans, obwohl der andere die Stelle sauber zeigt.
+
+Ursache: Es sind wenige, sehr große Splats vom fernen Rand eines Scans
+(Rasen-Ausschnitt: 2 446 Splats, 12–90 cm groß, im Mittel 1,1 m über dem
+Rasen). Für die Doppel-Bereinigung liegen sie zu weit von der Fläche weg, die
+Unschärfe-Bereiche sehen im selben Voxel nichts vom anderen Scan, und die
+Durchsicht-Regel läuft nur mit Scanpfad.
+
+Neu: `src/compose/compose-haze.ts` (`hazeOver`), läuft im Job
+`compose-dedupe` nach `dedupeScans`, auch ohne Scanpfad. Ein Splat von X geht,
+wenn die Fläche von Y seinen Platz füllt (in 6 × eigener Größe mindestens ein
+Viertel einer vollen Scheibe), Y dort mindestens 3 × so viel Deckung hat und
+eines gilt: 4 × gröber als Y; 2 × gröber und X ringsum 4 × gröber; schwebend
+(1,5 × gröber, Y nicht in seinem Kern); oder Y hat 10 × so viele Splats. Im
+Dialog zählen die Treffer zu „davon Schleier“.
+
+Geprüft (alles offline im Testgerüst, nicht in der App geklickt):
+- Rasen-Ausschnitt: 85 % der sichtbaren Flecken weg, der gute Scan verliert 0 %.
+- Volles Paar (34 M Splats): 43 354 / 21 864 Splats, rund 2 Minuten zusätzlich
+  zu den ~3,5 Minuten der Doppel-Bereinigung.
+- Ein Scan gegen seine eigene Kopie: 0 / 0. Innenraum-Paar top7: 720 / 839 von
+  1,4 M / 1,2 M, in den Ansichten kein Unterschied außer einem Fleck im Freien.
+- `node scripts/test-compose-dedupe.mjs`: drei neue Prüfungen.
+
+Bleibt liegen: Flecken, die sehr hoch schweben oder kaum gröber sind als die
+Fläche darunter.
+
+Offen, älter als diese Änderung: Löscht man vor den Propyläen die
+Unschärfe-Bereiche „der andere Scan ist hier scharf“, wirkt der Boden in
+flachem Blick stellenweise dunkel, weil das Pflaster des anderen Scans dort
+nur aus dünn gesetzten Punkten besteht. Ein Versuch, diese Bereiche nur zu
+löschen, wo der andere wirklich deckt, änderte daran nichts und ist nicht
+enthalten.

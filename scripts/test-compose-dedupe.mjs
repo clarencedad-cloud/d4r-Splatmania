@@ -11,6 +11,7 @@
  * everything else stays.
  */
 import { dedupeScans } from '../src/compose/compose-dedupe-core.ts';
+import { hazeOver } from '../src/compose/compose-haze.ts';
 
 let seed = 7;
 const rand = () => {
@@ -95,6 +96,15 @@ check('the veil is counted as seen through', withPaths.seenThrough[1] > 300 && w
 const noPaths = dedupeScans([scan(A, null), scan(B, null)], options);
 check('without paths: fineness alone decides the floor', !noPaths.usedPath && share(B, noPaths.remove[1], 'floor') > 0.9 && share(A, noPaths.remove[0], 'floor') === 0, pct(share(B, noPaths.remove[1], 'floor')));
 check('without paths: the veil stays (nothing saw through it)', share(B, noPaths.remove[1], 'veil') === 0, pct(share(B, noPaths.remove[1], 'veil')));
+
+// the blur haze (src/compose/compose-haze.ts) needs no paths: B's blobs hang
+// over the floor A shows finely
+const hazeOptions = { cell: 0.1, maxReach: 8 };
+const haze = hazeOver([scan(A, null), scan(B, null)], noPaths.remove, hazeOptions);
+check('haze: B loses the blobs over A\'s floor without paths', share(B, haze.remove[1], 'veil') > 0.9, pct(share(B, haze.remove[1], 'veil')));
+check('haze: nothing else goes', haze.removed[0] === 0 && ['floor', 'own', 'thin'].every(t => share(B, haze.remove[1], t) === 0), `${haze.removed}`);
+const twin = hazeOver([scan(B, null), scan(B, null)], null, hazeOptions);
+check('haze: a scan and its copy lose nothing', twin.removed[0] === 0 && twin.removed[1] === 0, `${twin.removed}`);
 
 const swapped = dedupeScans([scan(B, pathB), scan(A, pathA)], options);
 check('the order of the scans does not matter', swapped.removed[0] === withPaths.removed[1] && swapped.removed[1] === withPaths.removed[0], `${swapped.removed} / ${withPaths.removed}`);

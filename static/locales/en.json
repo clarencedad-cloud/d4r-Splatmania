@@ -1704,7 +1704,7 @@
     "tooltip.timeline.smoothness": "Smoothness",
     "tooltip.timeline.total-frames": "Total Frames",
     "sm.compose.dedupe.title": "Duplicate surfaces",
-    "sm.compose.dedupe.hint": "Where several scans show the same surface, only the better one keeps it: the finer one and, with scan paths, the one whose scanner came closer. The decision is made per region of about a metre, not per splat. No holes open: only what the better scan covers at the same place is removed.",
+    "sm.compose.dedupe.hint": "Where several scans show the same surface, only the better one keeps it: the finer one and, with scan paths, the one whose scanner came closer. The decision is made per region of about a metre, not per splat. No holes open: only what the better scan covers at the same place is removed. Blurry blobs of one scan that hang on or over another scan's clean surface go as well (counted as veil).",
     "sm.compose.dedupe.paths-all": "Every scan has its scan path: the distance to the scanner counts, and the blurry veil in front of sharp surfaces goes too.",
     "sm.compose.dedupe.paths-missing": "No scan path for {{names}}: only the fineness decides. For a better decision drop the scan's poses.csv onto its layer.",
     "sm.compose.dedupe.tolerance": "Same surface up to distance (cm)",

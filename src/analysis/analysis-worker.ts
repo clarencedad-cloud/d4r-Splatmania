@@ -10,6 +10,7 @@ import { composeBlur } from '../compose/compose-blur';
 import { composeAlign, scanOverlap } from '../compose/compose-core';
 import { dedupeScans } from '../compose/compose-dedupe-core';
 import { composeDetail, composePaint, scanCells } from '../compose/compose-detail';
+import { hazeOver } from '../compose/compose-haze';
 import { compareLayers, scoreSplats } from '../quality/quality-score';
 
 type Request = {
@@ -90,8 +91,20 @@ self.onmessage = (event: MessageEvent<Request>) => {
             post({ id, result }, buffersOf(result));
         } else if (type === 'compose-dedupe') {
             // surfaces several scans show: which rows are redundant
-            // (src/compose/compose-dedupe-core.ts)
-            const result = dedupeScans(payload.scans, { ...payload.options, onProgress });
+            // (src/compose/compose-dedupe-core.ts), then the blur haze that
+            // hangs on and over another scan's surface (compose-haze.ts)
+            const result = dedupeScans(payload.scans, { ...payload.options, onProgress: (f: number) => onProgress(0.7 * f) });
+            if (payload.haze) {
+                const haze = hazeOver(payload.scans, result.remove, { ...payload.haze, onProgress: (f: number) => onProgress(0.7 + 0.3 * f) });
+                result.haze = haze.removed;
+                haze.remove.forEach((rows, k) => {
+                    const remove = result.remove[k];
+                    for (let r = 0; r < rows.length; r++) {
+                        if (rows[r]) remove[r] = 1;
+                    }
+                    result.removed[k] += haze.removed[k];
+                });
+            }
             post({ id, result }, buffersOf(result));
         }
     } catch (error) {
