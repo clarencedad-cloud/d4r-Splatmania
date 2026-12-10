@@ -1509,3 +1509,22 @@ flachem Blick stellenweise dunkel, weil das Pflaster des anderen Scans dort
 nur aus dünn gesetzten Punkten besteht. Ein Versuch, diese Bereiche nur zu
 löschen, wo der andere wirklich deckt, änderte daran nichts und ist nicht
 enthalten.
+
+Nachtrag 11.12.2026: Große Floater blieben stehen (Meldung mit Bild: zwei
+helle/dunkle Gebilde über dem Weg vor der Glyptothek). Sie hängen 2–3 m über
+dem Boden des anderen Scans, also außerhalb der Reichweite der Regeln 1–4, und
+sind nur etwa 1,7 × gröber als dessen (dort selbst grobes) Pflaster.
+- Regel 5 „frei schwebend“: Y hat in der Reichweite nichts, füllt aber in
+  einer größeren Kugel (bis 8 m) mindestens die halbe Scheibe; der Splat ist
+  mindestens doppelt so groß wie der Beginn des größten Zehntels seines
+  eigenen Scans; Y ist dort dicht.
+- Letzter Durchgang „Rest eines Flecks“: Splats jeder Größe, in deren
+  Umgebung (3 × 3 × 3 Zellen à 50 cm) die Regeln mindestens das Doppelte der
+  verbleibenden Splatfläche genommen haben und die über Ys Fläche hängen.
+- Dichte-Schutz neu: Y braucht 3 × so viele Splats wie X dort an nicht
+  großen Splats hat (ein Fleck ist keine Fläche) und 1,5 × so viele wie X
+  insgesamt (Kopie gegen Kopie: nie).
+Geprüft offline: volles Paar 70 718 / 37 999 (vorher 43 354 / 21 864), beide
+Gebilde bis auf kleine Reste weg; Rasen-Ausschnitt 90,9 %, guter Scan 0 %;
+Kopie gegen Kopie 0 / 0; top7 1 381 / 2 386, Ansichten unverändert. Laufzeit
+der Regel auf 34 M Splats jetzt knapp 4 Minuten.

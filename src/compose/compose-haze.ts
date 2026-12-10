@@ -65,6 +65,21 @@ type HazeOptions = {
     // that radius Y may still cover there (default 0.05)
     hover?: number,
     core?: number,
+    // rule 5, floating free: Y has nothing within the reach, but in a wider
+    // ball (1.5 x per step, up to maxReach) its surface covers at
+    // least this share of a full disc (default 0.5: a ground the splat hangs
+    // over up to 0.7 radii high does; a surface that merely ends beside it
+    // covers a fifth). The splat must be twice as large as the
+    // largest tenth of its own scan's splats begins - Y's ground below may itself be coarse, but what a
+    // scan really captured there (a car, a sign) is made of its fine splats -
+    // and Y dense there. 0 = off
+    free?: number,
+    // last pass, the rest of a blob: a splat of X of any size goes when, in
+    // its block of 3 x 3 x 3 cells of 5 x cell, the rules above took at least
+    // kin x the splat area X keeps there (default 2), and it hangs over Y's
+    // surface as in rule 5. The small splats inside a floating blob cannot
+    // be told by their size. 0 = off
+    kin?: number,
     coreFill?: number,
     // Y must have at least this many times X's splats (opacity sum) within
     // the reach: the place belongs to the scan that is dense there (default
@@ -102,8 +117,10 @@ type Level = {
     area: Float64Array,
     fine: Float64Array,
     look: Float64Array,
-    // sum of opacity: how many splats make the surface
-    count: Float64Array
+    // sum of opacity: how many splats make the surface, and how many of
+    // them are not large for their scan
+    count: Float64Array,
+    solid: Float64Array
 };
 
 // skip: per scan, per row: 1 = already gone (neither surface nor tested)
@@ -123,6 +140,8 @@ const hazeOver = (scans: HazeScan[], skip: Uint8Array[] | null, options: HazeOpt
     const core = options.core ?? 0.25;
     const coreFill = options.coreFill ?? 0.05;
     const dense = options.dense ?? 3;
+    const free = options.free ?? 0.5;
+    const kin = options.kin ?? 2;
     const crowd = options.crowd ?? 10;
     const trace = options.trace;
     const lnLeast = Math.min(lnRatio, lnNear, lnHover);
@@ -155,6 +174,19 @@ const hazeOver = (scans: HazeScan[], skip: Uint8Array[] | null, options: HazeOpt
         if (nx * ny * nz > 2 ** 52) return result;
     }
 
+    // per scan: ln of twice the footprint its largest tenth of opaque splats
+    // begins at (every 16th row)
+    const large = scans.map((s, x) => {
+        const gone = skip ? skip[x] : null;
+        const logs: number[] = [];
+        for (let r = 0; r < s.opacity.length; r += 16) {
+            const f = s.footprint[r];
+            if (s.opacity[r] >= OPAQUE && f > 0 && !(gone && gone[r])) logs.push(Math.log(f));
+        }
+        logs.sort((a, b) => a - b);
+        return logs.length ? logs[Math.floor(logs.length * 0.9)] + Math.LN2 : Infinity;
+    });
+
     // the surface of every scan, level by level
     const surface: Level[][] = scans.map((s, x) => {
         const [c, nx, ny] = dims(0);
@@ -163,6 +195,7 @@ const hazeOver = (scans: HazeScan[], skip: Uint8Array[] | null, options: HazeOpt
         const weight: number[] = [];
         const logs: number[] = [];
         const look: number[] = [];
+        const solid: number[] = [];
         const p = s.positions;
         const gone = skip ? skip[x] : null;
         const rows = s.opacity.length;
@@ -179,6 +212,7 @@ const hazeOver = (scans: HazeScan[], skip: Uint8Array[] | null, options: HazeOpt
                 weight.push(0);
                 logs.push(0);
                 look.push(0);
+                solid.push(0);
             }
             const a = s.opacity[r] / 255;
             const lf = Math.log(f);
@@ -187,9 +221,10 @@ const hazeOver = (scans: HazeScan[], skip: Uint8Array[] | null, options: HazeOpt
             weight[ci] += a;
             logs[ci] += a * lf;
             look[ci] += ar * lf;
+            if (lf < large[x]) solid[ci] += a;
         }
         const cells = area.length;
-        const base: Level = { size: c, nx, ny, index, area: Float64Array.from(area), fine: new Float64Array(cells), look: Float64Array.from(look), count: Float64Array.from(weight) };
+        const base: Level = { size: c, nx, ny, index, area: Float64Array.from(area), fine: new Float64Array(cells), look: Float64Array.from(look), count: Float64Array.from(weight), solid: Float64Array.from(solid) };
         for (let i = 0; i < cells; i++) base.fine[i] = area[i] * logs[i] / weight[i];
         const out = [base];
         for (let l = 1; l < levels; l++) {
@@ -200,6 +235,7 @@ const hazeOver = (scans: HazeScan[], skip: Uint8Array[] | null, options: HazeOpt
             const fi: number[] = [];
             const lo: number[] = [];
             const co: number[] = [];
+            const so: number[] = [];
             const bx = below.nx, by = below.ny;
             for (const [key, ci] of below.index) {
                 const kx = key % bx, rest = (key - kx) / bx, ky = rest % by, kz = (rest - ky) / by;
@@ -213,13 +249,15 @@ const hazeOver = (scans: HazeScan[], skip: Uint8Array[] | null, options: HazeOpt
                     fi.push(0);
                     lo.push(0);
                     co.push(0);
+                    so.push(0);
                 }
+                so[ui] += below.solid[ci];
                 co[ui] += below.count[ci];
                 ar[ui] += below.area[ci];
                 fi[ui] += below.fine[ci];
                 lo[ui] += below.look[ci];
             }
-            out.push({ size: cl, nx: lx, ny: ly, index: idx, area: Float64Array.from(ar), fine: Float64Array.from(fi), look: Float64Array.from(lo), count: Float64Array.from(co) });
+            out.push({ size: cl, nx: lx, ny: ly, index: idx, area: Float64Array.from(ar), fine: Float64Array.from(fi), look: Float64Array.from(lo), count: Float64Array.from(co), solid: Float64Array.from(so) });
         }
         options.onProgress?.(0.4 * (x + 1) / n);
         return out;
@@ -242,7 +280,7 @@ const hazeOver = (scans: HazeScan[], skip: Uint8Array[] | null, options: HazeOpt
     // sums over the cells whose centre lies within d (plus half a cell) of a
     // point, on the level that holds d in 3 cells: the area (a cell counts
     // at most its face), and with it the fineness and the look
-    let sumArea = 0, sumFine = 0, sumLook = 0, sumCount = 0;
+    let sumArea = 0, sumFine = 0, sumLook = 0, sumCount = 0, sumSolid = 0;
     const ball = (levelsOf: Level[], px: number, py: number, pz: number, d: number) => {
         let l = 0;
         while (l < levels - 1 && c0 * 2 ** l < d / 3) l++;
@@ -257,6 +295,7 @@ const hazeOver = (scans: HazeScan[], skip: Uint8Array[] | null, options: HazeOpt
         sumFine = 0;
         sumLook = 0;
         sumCount = 0;
+        sumSolid = 0;
         for (let dz = -R; dz <= R; dz++) {
             const ez = cz + dz + 0.5 - gz;
             for (let dy = -R; dy <= R; dy++) {
@@ -275,6 +314,7 @@ const hazeOver = (scans: HazeScan[], skip: Uint8Array[] | null, options: HazeOpt
                         sumFine += lv.fine[ci] * w;
                         sumLook += lv.look[ci] * w;
                         sumCount += lv.count[ci];
+                        sumSolid += lv.solid[ci];
                     }
                 }
             }
@@ -301,14 +341,30 @@ const hazeOver = (scans: HazeScan[], skip: Uint8Array[] | null, options: HazeOpt
             const need = fill * Math.PI * d * d;
             // X around the splat: how many splats, and what they show (asked
             // only when another scan fills the place)
-            let ownCount = -1, seen = lf;
+            let ownCount = -1, ownSolid = 0, seen = lf;
             let why = 0;
             for (let y = 0; y < n; y++) {
                 if (y === x) continue;
                 ball(surface[y], px, py, pz, d);
                 if (sumArea < need) {
                     if (why < 1) why = 1;
-                    continue;
+                    if (!(free > 0) || lf < large[x]) continue;
+                    let floats = false;
+                    for (let e = 1.5 * d; !floats; e *= 1.5) {
+                        if (e > dMax) e = dMax;
+                        ball(surface[y], px, py, pz, e);
+                        if (sumArea >= free * Math.PI * e * e) {
+                            const count = sumCount;
+                            ball(surface[x], px, py, pz, e);
+                            floats = count >= dense * sumCount;
+                        }
+                        if (e >= dMax) break;
+                    }
+                    if (!floats) continue;
+                    remove[r] = 1;
+                    result.removed[x]++;
+                    why = 5;
+                    break;
                 }
                 const gap = lf - sumFine / sumArea;
                 if (gap < lnLeast) {
@@ -320,10 +376,13 @@ const hazeOver = (scans: HazeScan[], skip: Uint8Array[] | null, options: HazeOpt
                 if (ownCount < 0) {
                     ball(surface[x], px, py, pz, d);
                     ownCount = sumCount;
+                    ownSolid = sumSolid;
                     if (sumArea > 0 && sumLook / sumArea > lf) seen = sumLook / sumArea;
                 }
-                // the place is Y's: it has clearly more splats there
-                if (count < dense * ownCount) {
+                // the place is Y's: it has dense x the splats X has there
+                // that are not large for X (a blob is no surface), and half
+                // as many more than all of X's (twins: never)
+                if (count < dense * ownSolid || count < Math.min(1.5, dense) * ownCount) {
                     if (why < 3) why = 3;
                     continue;
                 }
@@ -343,6 +402,73 @@ const hazeOver = (scans: HazeScan[], skip: Uint8Array[] | null, options: HazeOpt
                 why = 4;
             }
             if (trace) trace[x][r] = why;
+        }
+    }
+    // the rest of a blob
+    if (kin > 0 && free > 0) {
+        const ck = 5 * c0;
+        const kx = Math.floor((max[0] - min[0]) / ck) + 3, ky = Math.floor((max[1] - min[1]) / ck) + 3;
+        for (let x = 0; x < n; x++) {
+            if (!result.removed[x]) continue;
+            const s = scans[x];
+            const p = s.positions;
+            const gone = skip ? skip[x] : null;
+            const remove = result.remove[x];
+            const rows = s.opacity.length;
+            const keyOf = (r: number) => Math.floor((p[r * 3] - min[0]) / ck) + 1 + kx * (Math.floor((p[r * 3 + 1] - min[1]) / ck) + 1 + ky * (Math.floor((p[r * 3 + 2] - min[2]) / ck) + 1));
+            // splat area taken per cell, then what is kept in the cells near
+            const taken = new Map<number, number>();
+            for (let r = 0; r < rows; r++) {
+                if (!remove[r]) continue;
+                const key = keyOf(r);
+                taken.set(key, (taken.get(key) ?? 0) + s.opacity[r] * s.footprint[r] * s.footprint[r]);
+            }
+            const kept = new Map<number, number>();
+            const sumNear = (m: Map<number, number>, key: number) => {
+                let sum = 0;
+                for (let dz = -1; dz <= 1; dz++) {
+                    for (let dy = -1; dy <= 1; dy++) {
+                        for (let dx = -1; dx <= 1; dx++) sum += m.get(key + dx + kx * (dy + ky * dz)) ?? 0;
+                    }
+                }
+                return sum;
+            };
+            const cand: number[] = [];
+            for (let r = 0; r < rows; r++) {
+                if (remove[r] || (gone && gone[r])) continue;
+                const f = s.footprint[r];
+                if (!(f > 0)) continue;
+                const key = keyOf(r);
+                kept.set(key, (kept.get(key) ?? 0) + s.opacity[r] * f * f);
+                if (sumNear(taken, key) > 0) cand.push(r);
+            }
+            const more: number[] = [];
+            for (const r of cand) {
+                const key = keyOf(r);
+                if (sumNear(taken, key) < kin * sumNear(kept, key)) continue;
+                const px = p[r * 3], py = p[r * 3 + 1], pz = p[r * 3 + 2];
+                let d = reach * s.footprint[r];
+                if (d < dMin) d = dMin;
+                if (d > dMax) d = dMax;
+                let floats = false;
+                for (let y = 0; y < n && !floats; y++) {
+                    if (y === x) continue;
+                    ball(surface[y], px, py, pz, d);
+                    if (sumArea >= fill * Math.PI * d * d) continue;
+                    for (let e = 1.5 * d; !floats; e *= 1.5) {
+                        if (e > dMax) e = dMax;
+                        ball(surface[y], px, py, pz, e);
+                        floats = sumArea >= free * Math.PI * e * e;
+                        if (e >= dMax) break;
+                    }
+                }
+                if (floats) more.push(r);
+            }
+            for (const r of more) {
+                remove[r] = 1;
+                if (trace) trace[x][r] = 5;
+            }
+            result.removed[x] += more.length;
         }
     }
     options.onProgress?.(1);
