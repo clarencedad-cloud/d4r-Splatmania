@@ -1,0 +1,15 @@
+# Splatmania (static web app) - served as plain files, WordPress is not involved.
+
+# WebAssembly needs its own MIME type for streaming compilation
+AddType application/wasm .wasm
+AddType application/manifest+json .webmanifest
+
+<IfModule mod_headers.c>
+    # always revalidate the entry points so updates reach visitors right away
+    <FilesMatch "^(index\.html|sw\.js|manifest\.json)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+</IfModule>
+
+# no directory listings
+Options -Indexes

@@ -1454,3 +1454,20 @@ Alle 30 Läufe „sicher“, keiner falsch. Assistent (`composeAlign`): ebenfall
 **Test:** `node scripts/test-upright-align.mjs` (gebaute Wohnung, 14 cm dicke Wände, Scans teilen nur den Flur; `NOTES=1` zeigt die Entscheidungen). **Im Browser geprüft** (Headless-Chrome): beide Königsplatz-Scans (LOD 5) geladen, „Auto-Ausrichten“ mit Skalierung: 18 s, 1,7 cm neben der Georeferenz, ohne „bitte prüfen“.
 
 **Offen:** Unbekannte Größe bei kleiner Überlappung (bräuchte einen Skalen-Durchlauf der Grundriss-Suche). Scans ohne erkennbaren Boden laufen nur über die Merkmals-Suche. Die Georeferenz in den PLY-Köpfen (`offsetx/y/z`) könnte direkt als Startlage dienen. Claude-Bildprüfung war dafür nicht nötig.
+
+## Veröffentlichen per Skript (10.12.2026)
+
+`node scripts/deploy.mjs` baut den Release, entfernt die Source-Maps, legt
+`scripts/deploy.htaccess` dazu und lädt alles per SSH nach
+`www/design4real.de/public_html/apps/splatmania` (SiteGround-Site
+apple-brille-workshop.de). Mit `--dry-run` zeigt es nur, was sich ändern würde.
+
+- Zugang: Host `siteground` in `~/.ssh/config`, Schlüssel
+  `~/.ssh/siteground_deploy` (ohne Passphrase). Der öffentliche Teil liegt bei
+  SiteGround im SSH-Schlüssel-Manager als `splatmania-deploy`.
+- Dateien, die der Build nicht enthält (Ordner `media`), bleiben auf dem Server.
+  Alte Chunk-Dateien im Hauptordner werden entfernt.
+- Vor jedem Lauf sichert das Skript den alten Stand als
+  `~/splatmania-backup.tgz` auf dem Server.
+- Am Ende prüft es, ob die Seite die neue Build-Kennung ausliefert.
+- Bricht ab, wenn im Build Scan-Dateien liegen.
