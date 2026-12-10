@@ -1,6 +1,15 @@
 // Automatic alignment ("Auto-Ausrichten") of one splat layer onto a reference
 // layer, without anchor points and from any starting pose.
 //
+// Two searches, one after the other (autoAlign at the end of this file):
+// the upright search (upright-align.ts: floor plans of scans that have a
+// floor), then the feature search below when that one is not sure. Both
+// search rigid: scans of one device share their scale, and a scale searched
+// along turns a small overlap into a guess. The scale is corrected at the
+// end, by the ICP, from the pose found; only when nothing rigid fits does
+// the feature search look for another scale.
+//
+// The feature search:
 // 1. both clouds are normalised (robust centre, median radius), so the
 //    descriptors compare at matching scale even when the scans differ in size
 // 2. voxel downsampling, PCA normals, FPFH descriptors (33 bins, the classic
@@ -16,6 +25,7 @@
 
 import { downsample, Grid, refineAlignment, smallestEigenvector } from './icp';
 import { alignPoints } from './point-align';
+import { CLEAR_CONFLICT, CLEAR_MARGIN, CLEAR_MATCH, CLEAR_SCORE, uprightAlign } from './upright-align';
 
 type AutoAlignOptions = {
     // solve uniform scale as well (default true)
@@ -26,6 +36,10 @@ type AutoAlignOptions = {
     samples?: number,
     // polish the hypotheses with ICP (default true)
     refine?: boolean,
+    // a direction known to point up in both scans (the editor's up axis)
+    upHint?: number[] | null,
+    // what the steps decided, for tests and logs
+    onNote?: (text: string) => void,
     onProgress?: (fraction: number) => void,
     shouldAbort?: () => boolean
 };
@@ -41,7 +55,10 @@ type AutoCandidate = {
     // rms distance of those points, world units
     rmse: number,
     scale: number,
-    angleDeg: number
+    angleDeg: number,
+    // checked on the floor plans: cells of wall on wall, and of wall in the
+    // other scan's open floor (absent for scans without a floor)
+    walls?: { match: number, conflict: number }
 };
 
 type AutoAlignResult = {
@@ -52,7 +69,11 @@ type AutoAlignResult = {
     // tolerance used for fitness, world units
     tolerance: number,
     matches: number,
-    aborted: boolean
+    aborted: boolean,
+    // which search found the first candidate
+    method?: 'upright' | 'features',
+    // the first candidate stands clear of the others (absent: old result)
+    confident?: boolean
 };
 
 // ---------------------------------------------------------------- matrices (column-major 4x4)
@@ -481,11 +502,11 @@ const register = (
 // ---------------------------------------------------------------- auto align
 
 /**
- * Align `moving` onto `reference` (world-space xyz triples of splat centres)
- * from any starting pose. Colours (rgb triples, one per point) are optional;
+ * The feature search: FPFH descriptors, RANSAC, ICP. Needs a good part of
+ * both scans to overlap. Colours (rgb triples, one per point) are optional;
  * with them, symmetric shapes no longer confuse the match.
  */
-const autoAlign = (
+const featureAlign = (
     moving: Float32Array,
     reference: Float32Array,
     options: AutoAlignOptions = {},
@@ -681,4 +702,201 @@ const autoAlign = (
     return { candidates, ambiguous, tolerance, matches: best.matches, aborted };
 };
 
-export { autoAlign, AutoAlignOptions, AutoAlignResult, AutoCandidate };
+// ---------------------------------------------------------------- both searches
+
+// corners of the robust box of a cloud (1st..99th percentile per axis)
+const cornersOf = (p: Float32Array) => {
+    const n = p.length / 3;
+    const stride = Math.max(1, Math.floor(n / 40000));
+    const lo = [0, 0, 0], hi = [0, 0, 0];
+    for (let k = 0; k < 3; k++) {
+        const a: number[] = [];
+        for (let i = 0; i < n; i += stride) a.push(p[i * 3 + k]);
+        a.sort((x, y) => x - y);
+        lo[k] = a[Math.floor(a.length * 0.01)];
+        hi[k] = a[Math.min(a.length - 1, Math.floor(a.length * 0.99))];
+    }
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(k => [k & 1 ? hi[0] : lo[0], k & 2 ? hi[1] : lo[1], k & 4 ? hi[2] : lo[2]]);
+    return { corners, diag: Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) };
+};
+
+// how far two poses put the corners of the moving scan apart
+const apart = (a: M4, b: M4, corners: number[][]) => Math.max(...corners.map(p => Math.hypot(
+    (a[0] - b[0]) * p[0] + (a[4] - b[4]) * p[1] + (a[8] - b[8]) * p[2] + a[12] - b[12],
+    (a[1] - b[1]) * p[0] + (a[5] - b[5]) * p[1] + (a[9] - b[9]) * p[2] + a[13] - b[13],
+    (a[2] - b[2]) * p[0] + (a[6] - b[6]) * p[1] + (a[10] - b[10]) * p[2] + a[14] - b[14]
+)));
+
+// the feature search alone counts as sure from this fit on (and unambiguous)
+const FEATURES_SURE = 0.15;
+
+/**
+ * Align `moving` onto `reference` (world-space xyz triples of splat centres)
+ * from any starting pose. Colours (rgb triples, one per point) are optional.
+ *
+ * The upright search runs first. When it is not sure, the feature search
+ * adds its poses and all are checked on the floor plans together; scans
+ * without a floor are left to the feature search alone. `scale` corrects the
+ * scale from the pose found and, when nothing rigid fits, searches it.
+ */
+const autoAlign = (
+    moving: Float32Array,
+    reference: Float32Array,
+    options: AutoAlignOptions = {},
+    movingColors: Float32Array | null = null,
+    referenceColors: Float32Array | null = null
+): AutoAlignResult => {
+    const wantScale = options.scale ?? true;
+    const refine = options.refine ?? true;
+    const progress = (f: number) => options.onProgress?.(Math.min(1, f));
+    const note = options.onNote ?? (() => {});
+    if (moving.length < 90 || reference.length < 90) throw new Error('autoAlign: too few points');
+    const abortedResult = (): AutoAlignResult => ({ candidates: [], ambiguous: false, tolerance: 0, matches: 0, aborted: true });
+
+    // 1. floor plans
+    const up = uprightAlign(moving, reference, {
+        upHint: options.upHint ?? null,
+        shouldAbort: options.shouldAbort,
+        onProgress: f => progress(0.35 * f),
+        onNote: note
+    });
+    if (up.aborted) return abortedResult();
+    note(`upright search: ${up.candidates.length ? `${up.candidates.length} poses, ${up.confident ? 'sure' : 'not sure'}` : `none (${up.skipped})`}`);
+
+    const features = (scale: boolean, from: number, to: number) => featureAlign(moving, reference, {
+        ...options,
+        scale,
+        onProgress: f => progress(from + (to - from) * f)
+    }, movingColors, referenceColors);
+
+    // scans without a floor: the feature search alone, rigid first
+    if (!up.rate) {
+        const rigid = features(false, 0.35, wantScale ? 0.65 : 1);
+        if (rigid.aborted) return rigid;
+        const sure = (r: AutoAlignResult) => r.candidates.length > 0 && !r.ambiguous && r.candidates[0].fitness >= FEATURES_SURE;
+        if (sure(rigid) || !wantScale) {
+            progress(1);
+            return { ...rigid, method: 'features', confident: sure(rigid) };
+        }
+        note('feature search, rigid: not sure, searching the scale as well');
+        const scaled = features(true, 0.65, 1);
+        if (scaled.aborted) return scaled;
+        const result = (scaled.candidates[0]?.fitness ?? 0) > (rigid.candidates[0]?.fitness ?? 0) ? scaled : rigid;
+        progress(1);
+        return { ...result, method: 'features', confident: sure(result) };
+    }
+
+    // 2. all poses in one list, rated on the floor plans
+    const rateOf = up.rate;
+    const { corners, diag } = cornersOf(moving);
+    const same = Math.max(up.cell * 12, diag * 0.04);
+    type Pooled = { matrix: M4, score: number, match: number, conflict: number, from: 'upright' | 'features', settled?: boolean };
+    let pool: Pooled[] = up.candidates.map(c => ({ ...c, from: 'upright' as const }));
+    const add = (list: AutoCandidate[]) => {
+        for (const c of list) pool.push({ matrix: c.matrix, ...rateOf(c.matrix), from: 'features' });
+        pool.sort((a, b) => b.score - a.score);
+        // one per place, the better rated
+        const kept: Pooled[] = [];
+        for (const c of pool) if (!kept.some(k => apart(k.matrix, c.matrix, corners) < same)) kept.push(c);
+        pool = kept;
+    };
+    const clear = () => {
+        const best = pool[0];
+        return !!best && best.match >= CLEAR_MATCH && best.conflict <= best.match * CLEAR_CONFLICT && best.score >= best.match * CLEAR_SCORE &&
+            (pool.length < 2 || best.score >= pool[1].score * CLEAR_MARGIN);
+    };
+    // near poses of one place take each other's lead: the ICP brings them
+    // together, then they count once
+    const settle = () => {
+        if (!refine) return;
+        for (let i = 0; i < Math.min(3, pool.length); i++) {
+            const c = pool[i];
+            if (c.settled) continue;
+            c.settled = true;
+            try {
+                const icp = refineAlignment(transform(c.matrix, moving), reference, { shouldAbort: options.shouldAbort });
+                if (icp.aborted || !icp.improved) continue;
+                // the ICP must not slide the pose out of its place
+                const m = mul4(icp.matrix, c.matrix);
+                const r = rateOf(m);
+                if (r.score >= c.score * 0.9) Object.assign(c, { matrix: m, ...r });
+            } catch {
+                // no overlap to refine on: the pose stays as found
+            }
+        }
+        add([]);
+    };
+    let confident = up.confident;
+    let matches = 0;
+    if (!confident) {
+        settle();
+        confident = clear();
+        note(`after the fine alignment: ${pool.length} poses, ${confident ? 'sure' : 'not sure'}`);
+    }
+    if (!confident) {
+        const rigid = features(false, 0.35, wantScale ? 0.6 : 0.9);
+        if (rigid.aborted) return rigid;
+        matches = rigid.matches;
+        add(rigid.candidates);
+        settle();
+        confident = clear();
+        note(`with the feature search: ${pool.length} poses, ${confident ? 'sure' : 'not sure'}`);
+        if (!confident && wantScale) {
+            // nothing rigid fits: the scans may differ in scale
+            const scaled = features(true, 0.6, 0.9);
+            if (scaled.aborted) return scaled;
+            add(scaled.candidates);
+            confident = clear();
+            if (options.shouldAbort?.()) return abortedResult();
+            note(`with the scale searched: ${pool.length} poses, ${confident ? 'sure' : 'not sure'}`);
+        }
+    }
+    progress(0.9);
+    if (!pool.length) return { candidates: [], ambiguous: false, tolerance: 0, matches, aborted: false, confident: false };
+
+    // 3. the numbers the panel shows, and the fine alignment of the first
+    const tolerance = Math.max(up.cell * 0.6, diag / 600);
+    const movingDown = downsample(moving, tolerance);
+    const refDown = downsample(reference, tolerance);
+    const refGrid = new Grid(refDown, tolerance);
+    const measure = (m: M4, walls: { match: number, conflict: number }): AutoCandidate => {
+        const moved = transform(m, movingDown);
+        const a = fit(moved, null, refGrid, null, tolerance);
+        const b = fit(refDown, null, new Grid(moved, tolerance), null, tolerance);
+        return { matrix: m, fitness: Math.sqrt(a.fitness * b.fitness), overlap: a.fitness, rmse: a.rmse, scale: scaleOf(m), angleDeg: angleOf(m), walls };
+    };
+    const top = pool.slice(0, 4);
+    if (refine && (wantScale || !top[0].settled)) {
+        try {
+            const icp = refineAlignment(transform(top[0].matrix, moving), reference, {
+                scale: wantScale,
+                shouldAbort: options.shouldAbort,
+                onProgress: f => progress(0.9 + 0.1 * f)
+            });
+            if (icp.aborted) return abortedResult();
+            if (icp.improved) {
+                // the fine alignment must not slide the pose out of its place
+                const m = mul4(icp.matrix, top[0].matrix);
+                const r = rateOf(m);
+                note(`fine alignment: ${top[0].score} -> ${r.score}`);
+                if (r.score >= top[0].score * 0.9) top[0] = { ...top[0], matrix: m, ...r };
+            } else {
+                note('fine alignment: no gain');
+            }
+        } catch {
+            // no overlap to refine on: the pose stays as found
+        }
+    }
+    const candidates = top.map(c => measure(c.matrix, { match: c.match, conflict: c.conflict }));
+    // a scan shrunk or blown up fits walls anywhere: another size only counts
+    // as found when the scans then cover each other well
+    if (confident && Math.abs(candidates[0].scale - 1) > 0.05 && candidates[0].fitness < 0.3) {
+        confident = false;
+        note(`scale ${candidates[0].scale.toFixed(3)} with ${(candidates[0].fitness * 100).toFixed(0)} % fit: not sure`);
+    }
+    progress(1);
+    return { candidates, ambiguous: !confident, tolerance, matches, aborted: false, method: top[0].from, confident };
+};
+
+export { autoAlign, featureAlign };
+export type { AutoAlignOptions, AutoAlignResult, AutoCandidate };

@@ -37,7 +37,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'node_modules', '.cache', 'composition-test');
 
 // transpile the cores (relative imports get the .mjs extension)
-const sources = ['compose/compose-core', 'align/global-align', 'align/icp', 'align/point-align'];
+const sources = ['compose/compose-core', 'align/global-align', 'align/upright-align', 'align/icp', 'align/point-align'];
 for (const name of sources) {
     const code = readFileSync(join(root, 'src', `${name}.ts`), 'utf8');
     let js = ts.transpileModule(code, {

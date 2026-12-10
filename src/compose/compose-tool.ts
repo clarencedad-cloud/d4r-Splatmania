@@ -1095,7 +1095,7 @@ class ComposeTool {
                             reference: concat(others.map(s => placed.get(s))),
                             movingColors: own.colors,
                             referenceColors: concat(others.map(s => data.get(s).colors)),
-                            options: { scale: useScale, coarse: position }
+                            options: { scale: useScale, coarse: position, upHint: [0, 1, 0] }
                         }, [], (p: number) => {
                             events.fire('progressUpdate', { text: `${title}: ${nameOf(splat)}`, progress: 5 + 95 * (k + p) / order.length });
                         });

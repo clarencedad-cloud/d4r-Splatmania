@@ -565,6 +565,8 @@ type ComposeAlignOptions = {
     voxel?: number,
     movingColors?: Float32Array | null,
     referenceColors?: Float32Array | null,
+    // a direction known to point up in all scans (the editor's up axis)
+    upHint?: number[] | null,
     onProgress?: (fraction: number) => void,
     shouldAbort?: () => boolean,
     // what the steps decided, for tests and logs
@@ -647,6 +649,10 @@ const SAME_POSE_ANGLE = 5;
 const FAR_SURFACE = SURFACE_OK;
 // and it must overlap a fair amount itself
 const SWITCH_SHARE = 0.1;
+// less when the search itself is sure of the pose (walls on walls, none in
+// the other scan's open floor): two scans that share only a doorway or one
+// side of a square overlap by a few percent
+const SWITCH_SHARE_SURE = 0.03;
 // a failed result moves the scan only when it fits clearly better than the
 // start; else the scan stays where it was
 const FAILED_GAIN = 1.2;
@@ -786,10 +792,13 @@ const composeAlign = (moving: Float32Array, reference: Float32Array, options: Co
     const search = options.coarse === 'always' || (options.coarse !== 'never' && !near.j.clear);
     const mode: ComposeAlignResult['mode'] = search ? 'always' : 'never';
     let found: typeof near | null = null;
+    let sure: typeof near | null = null;
     const candidates: (typeof near)[] = [];
     if (search) {
         const result = autoAlign(moving, reference, {
             scale: useScale,
+            upHint: options.upHint ?? null,
+            onNote: note,
             shouldAbort: abort,
             onProgress: f => progress(0.2 + 0.5 * f)
         }, options.movingColors ?? null, options.referenceColors ?? null);
@@ -800,6 +809,7 @@ const composeAlign = (moving: Float32Array, reference: Float32Array, options: Co
             const j = judge(r.m, true);
             note(`search candidate: ${describe(j)}`);
             const c = { m: r.m, scale: candidate.scale * r.scale, j };
+            if (result.confident && !candidates.length) sure = c;
             candidates.push(c);
             if (!found || j.score > found.j.score) found = c;
         }
@@ -827,7 +837,7 @@ const composeAlign = (moving: Float32Array, reference: Float32Array, options: Co
         const rel = mul4(a, invertRigid(b));
         return Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]) <= voxel * SAME_POSE_SHIFT && sizeOf(rel, scaleOf(rel)).angle <= SAME_POSE_ANGLE;
     };
-    const takeFound = !!found && found.j.ok && found.j.share >= SWITCH_SHARE &&
+    const takeFound = !!found && found.j.ok && found.j.share >= (found === sure ? SWITCH_SHARE_SURE : SWITCH_SHARE) &&
         (options.coarse === 'always' ||
             ((nearWrong || samePose(found.m, near.m)) && found.j.offset.surface <= SWITCH_SURFACE * nearSurface));
     if (found && !takeFound && found.j.ok && near.j.ok && !samePose(found.m, near.m)) note('search found a different place, but the pose near the start holds: kept');

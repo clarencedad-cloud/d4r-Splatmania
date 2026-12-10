@@ -2,7 +2,7 @@ import { BooleanInput, Container, Label, SliderInput } from '@playcanvas/pcui';
 import { Mat4, Quat, Vec3 } from 'playcanvas';
 
 import { correctionOps as applyCorrection, matrixOps as applyMatrix } from './align-ops';
-import type { AutoAlignResult } from './global-align';
+import type { AutoAlignResult, AutoCandidate } from './global-align';
 import { autoMaxError, type IcpResult } from './icp';
 import { alignPoints, type AlignResult } from './point-align';
 import { abortAnalysis, AbortedError, runAnalysis } from '../analysis/analysis-client';
@@ -16,6 +16,13 @@ import type { Splat } from '../splat';
 import { makeFloating } from '../ui/floating-panel';
 import { helpButton } from '../ui/help';
 import { i18n } from '../ui/localization';
+
+// an automatic result to look at before trusting it: the search says so
+// itself (not sure, or one of its other poses is applied)
+const unsure = (result: AutoAlignResult, candidate: AutoCandidate) => {
+    if (result.candidates[0] !== candidate) return true;
+    return result.confident !== undefined ? !result.confident : (result.ambiguous || candidate.fitness < 0.15);
+};
 
 // Alignment of splat layers. One layer is the reference and stays put.
 // Auto-Ausrichten finds the pose of every other visible layer on its own
@@ -391,13 +398,13 @@ class AlignTool {
                 const fine = refined.get(splat);
                 const auto = autoResults.get(splat);
                 const autoCandidate = auto?.result.candidates[auto.applied];
-                info.classList.toggle('uncertain', !!autoCandidate && (auto.result.ambiguous || autoCandidate.fitness < 0.15));
+                info.classList.toggle('uncertain', !!autoCandidate && unsure(auto.result, autoCandidate));
                 info.textContent = autoCandidate && !fine ?
                     i18n.t(auto.result.candidates.length > 1 ? 'sm.align.auto-result-n' : 'sm.align.auto-result', {
                         fit: (autoCandidate.fitness * 100).toFixed(0),
                         index: auto.applied + 1,
                         count: auto.result.candidates.length
-                    }) + (auto.result.ambiguous || autoCandidate.fitness < 0.15 ? ` · ${i18n.t('sm.align.auto-check')}` : '') :
+                    }) + (unsure(auto.result, autoCandidate) ? ` · ${i18n.t('sm.align.auto-check')}` : '') :
                     typeof fine === 'object' ?
                         i18n.t('sm.align.refined', { before: len(fine.before.median), after: len(fine.after.median), overlap: (fine.after.overlap * 100).toFixed(0) }) :
                         typeof result === 'object' ?
@@ -760,13 +767,15 @@ class AlignTool {
                         reference: refData.positions,
                         movingColors: data.colors,
                         referenceColors: refData.colors,
-                        options: { scale: useScale }
+                        options: { scale: useScale, upHint: [0, 1, 0] }
                     }, [], (p) => {
                         events.fire('progressUpdate', { text: `${title}: ${splat.name}`, progress: 100 * (base + p / moving.length) });
                     });
                     summary[splat.name] = {
                         candidates: result.candidates.map(c => ({ fitness: c.fitness, overlap: c.overlap, rmse: c.rmse, scale: c.scale, angleDeg: c.angleDeg })),
                         ambiguous: result.ambiguous,
+                        confident: result.confident,
+                        method: result.method,
                         matches: result.matches
                     };
                     if (!result.candidates.length) {

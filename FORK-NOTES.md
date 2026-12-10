@@ -1425,3 +1425,32 @@ Anlass: himmelfarbene Splats, die sich in Gebäudekanten und Baumkronen verhakt 
 Anlass: Viele Funktionen erklärten sich nicht selbst. Alle Panels, Dialoge, Menüs und Werkzeugleisten wurden durchgesehen; wo eine Beschriftung für Nicht-Programmierer unklar ist, gibt es jetzt einen Roll-over-Text (de/en, ~140 neue Schlüssel). Mechanismus wie gehabt: `tooltips.register` (setzt jetzt `data-tip` am Element, für UI-Prüfungen) oder `title` über `i18n.bindDom`. Menüeinträge bekommen Titel über einen kleinen Helfer in menu.ts.
 - Korrigiert: „menu.select.delete“ hieß auf Deutsch „Selektion aufheben“, löscht aber → „Auswahl löschen“. Der Kamera-auf-Auswahl-Knopf rechts hieß „Rechteckselektion“ → neuer Schlüssel `sm.toolbar.frame-selection` „Auswahl einpassen“.
 - Selbsterklärendes (OK, Löschen, X/Y/Z, Auflösung …) bekam bewusst nichts. Headless-Prüfung: keine rohen Schlüssel als Titel, Tooltip z. B. bei „SH Bänder“ erscheint.
+
+## Auto-Ausrichten: Grundriss-Suche, Selbstprüfung, Neuversuch (10.12.2026)
+
+Anlass: Auto-Ausrichten scheiterte an echten Scan-Paaren zu oft (Königsplatz, zwei Lixel-L3-Scans). Nachgestellt und gemessen:
+- **Ursache 1:** Mit „Skalierung mitrechnen“ (Standard) fand die alte Suche das Königsplatz-Paar in 0 von 8 Läufen, ohne Skalierung in 8 von 8. Bei kleiner Überlappung (hier 8–11 %) ist die Größe ein Freiheitsgrad zu viel.
+- **Ursache 2:** Wohnung (top7, Überlappung nur ein Flur): 0 von 6, auch ohne Skalierung. 4000 Punkte für die ganze Szene sind zu grob, und die Bewertung „Anteil gedeckt“ bevorzugt eine falsche Lage.
+
+Neu: `src/align/upright-align.ts` (`uprightAlign`) und eine Kaskade in `autoAlign` (`src/align/global-align.ts`); die bisherige Suche heißt jetzt `featureAlign`.
+- **Grundriss-Suche:** Senkrechte jedes Scans aus den Daten (Richtung, in die viel ebene Fläche zeigt und in der der Scan am dünnsten ist; kein Koordinatensystem vorausgesetzt). Scans aufrichten, in Säulen zerlegen (Wand / freier Boden), alle Drehungen in 1°-Schritten per FFT-Korrelation der Grundrisse: Wand auf Wand zählt, Wand im freien Boden des anderen zählt dagegen. Die besten Lagen werden in 3D bewertet; ein zusammenhängendes Wandstück im freien Boden zählt zehnfach (unterscheidet die Nachbarwohnung mit gleichem Umriss).
+- **Wandseiten:** Eine Wand, vor der nur auf einer Seite Boden liegt, bekommt eine Blickseite. Die zwei Seiten einer dünnen Wand, jede aus ihrem Raum gesehen, gelten damit nicht als dieselbe Fläche (sonst rutscht die Lage um die Wandstärke). Dazu eine eigene Feinausrichtung Wand auf Wand im Grundriss (`snap`).
+- **Selbstprüfung:** „sicher“ nur bei genug Wand auf Wand, wenig Widerspruch (`CLEAR_CONFLICT`, `CLEAR_SCORE`) und klarem Abstand zur nächstbesten Lage (`CLEAR_MARGIN` 1,8; grobes Raster 2). Sonst **Neuversuch**: feineres Raster (256 → 512), dann ICP auf die besten Lagen, dann die Merkmals-Suche starr, zuletzt mit Skalierung; alle Lagen werden mit demselben Maß verglichen. Skalierung wird sonst nur am Ende per ICP korrigiert. Eine Lage mit anderer Größe gilt nur als sicher, wenn sich die Scans dann gut decken (≥ 30 %).
+- Ergebnis trägt `method` und `confident`. Panel zeigt „bitte prüfen“ nach `confident`. Scan-Komposition: eine „sichere“ Lage wird schon ab 3 % Überlappung übernommen (`SWITCH_SHARE_SURE`), vorher 10 %.
+- `rollup.config.mjs`: `upright-align.ts` in der Worker-Liste. `upHint` (Editor-Oben) entscheidet nur, welches Ende oben ist.
+
+**Gemessen (Node, 5 echte Paare × 2 Richtungen × 3 Startlagen, Skalierung an):**
+
+| | vorher | jetzt |
+|---|---|---|
+| Königsplatz (Überlappung ~10 %) | 0/6 | 6/6, 2–9 cm, ~20 s |
+| Museum, 3 Paare | 18/18 (ohne Skalierung) | 18/18, ~35 s |
+| Wohnung top7 | 0/6 | 6/6, 1–4 cm, ~115 s |
+
+Alle 30 Läufe „sicher“, keiner falsch. Assistent (`composeAlign`): ebenfalls 30/30 an der richtigen Stelle. (Museum 2→3 liegt 17–18 cm neben der Vergleichslage; die ist dort selbst ungenau, die alte Suche kam auf 16 cm.)
+
+**Gegenproben:** 4 Paare fremder Scans → alle „nicht sicher“ (2–3,5 min). Derselbe Scan doppelt → gefunden (~25 s). Museum ×1,4 → gefunden über die Skalen-Suche. Königsplatz ×0,6 (kleine Überlappung **und** unbekannte Größe) → nicht gefunden, aber als „nicht sicher“ gemeldet.
+
+**Test:** `node scripts/test-upright-align.mjs` (gebaute Wohnung, 14 cm dicke Wände, Scans teilen nur den Flur; `NOTES=1` zeigt die Entscheidungen). **Im Browser geprüft** (Headless-Chrome): beide Königsplatz-Scans (LOD 5) geladen, „Auto-Ausrichten“ mit Skalierung: 18 s, 1,7 cm neben der Georeferenz, ohne „bitte prüfen“.
+
+**Offen:** Unbekannte Größe bei kleiner Überlappung (bräuchte einen Skalen-Durchlauf der Grundriss-Suche). Scans ohne erkennbaren Boden laufen nur über die Merkmals-Suche. Die Georeferenz in den PLY-Köpfen (`offsetx/y/z`) könnte direkt als Startlage dienen. Claude-Bildprüfung war dafür nicht nötig.
