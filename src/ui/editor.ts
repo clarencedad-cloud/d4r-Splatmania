@@ -22,7 +22,6 @@ import { OverdrawLegend } from './overdraw-legend';
 import { OverlaysPanel } from './overlays-panel';
 import { PanoramaPreview } from './panorama-preview';
 import { PerfOverlay } from './perf-overlay';
-import logo from './playcanvas-logo.png';
 import { Popup, ShowOptions } from './popup';
 import { Progress } from './progress';
 import { PublishSettingsDialog } from './publish-settings-dialog';
@@ -55,12 +54,6 @@ class EditorUI {
     tooltips: Tooltips;
 
     constructor(events: Events) {
-        // favicon
-        const link = document.createElement('link');
-        link.rel = 'icon';
-        link.href = logo;
-        document.head.appendChild(link);
-
         // app
         const appContainer = new Container({
             id: 'app-container'
